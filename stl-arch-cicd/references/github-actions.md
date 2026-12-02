@@ -1,6 +1,6 @@
 # GitHub Actions CI/CD
 
-Live path for Susteynable Scala services. Copy an existing conversion instead of inventing a pipeline. Reference workflows: [stey-wo](https://github.com/susteynable/stey-wo/tree/main/.github/workflows) (`deploy-stey-wo.yml`, `deploy-prod-china.yml`, `deploy-prod-nordics.yml`). Same shape on `stey-connect-*`, `stey-api-*`, and the other `susteynable/stey-*` service repos.
+Live path for Susteynable Scala services. Copy an existing conversion instead of inventing a pipeline. Reference workflows: [stey-crs](https://github.com/susteynable/stey-crs/tree/main/.github/workflows) (`deploy-stey-crs.yml`, `pr-stey-crs.yml`, `deploy-prod-china.yml`, `deploy-prod-nordics.yml`). Same shape on `stey-connect-*`, `stey-api-*`, and the other `susteynable/stey-*` service repos.
 
 `references/core-pipelines.md` and Tracks G–L and N are the archived Azure Pipelines path. Do not apply them to a GitHub repo. Do not re-enable a `zARCHIVED-*` Azure repo or its pipeline to change CI.
 
@@ -8,23 +8,25 @@ Live path for Susteynable Scala services. Copy an existing conversion instead of
 
 | Git ref | What CI does |
 |---|---|
-| `main` | Default branch and PR base. A push publishes a snapshot jar only. No image, no deploy. A pull request into `main` runs tests only. |
+| `main` | Default branch and PR base. A push publishes a snapshot jar only. No image, no deploy. |
 | `feature/current` | Integration line (was Azure `develop`). Not a workflow trigger by itself. Open a PR into `main` to test. |
-| `test/*` (current line `test/sprint-102`) | Push or manual run: snapshot jar, image `<version>-uat.<run>` on the global registry, `az acr import` of that tag into China ACR, then China UAT from `steycr.azurecr.cn`. UAT needs the import job. Helm is `--install --wait --timeout 15m` on every service. |
+| `test/*` (current line `test/sprint-102`) | Push or manual run: snapshot jar, image `<version>-uat.<run>` on the global registry, `az acr import` of that tag into China ACR, then China UAT from `steycr.azurecr.cn`. Deploy UAT is `needs: [publish, import-china]`. Helm is `--install --wait --timeout 15m` on every service. |
 | `release/*` | Push or manual run: release jar, image `<version>-prod` on the global registry, then `az acr import` into China ACR. No deploy. |
-| Pull request into `main` or `release/*` | Tests only. No publish, no deploy. |
+| Pull request into `main` | `pr-<service>.yml` runs tests only. No publish, no deploy. |
+| Pull request into `release/*` | No workflow runs. |
 
 Do not trigger publish or deploy from `develop`, `test`, or `master`. Those names are the Azure mapping sources, not GitHub triggers.
 
 ## Workflows
 
-Three workflows per service:
+Four workflows per service:
 
-1. **Deploy &lt;Service&gt;** — `workflow_dispatch`, push to `main`, `test/**`, and `release/**`, pull request to `main` and `release/**`.
-2. **Deploy PROD-CHINA** — `workflow_dispatch` only.
-3. **Deploy PROD-NORDICS** — `workflow_dispatch` only.
+1. **Deploy &lt;Service&gt;** — `workflow_dispatch` and push to `main`, `test/**`, and `release/**`. No `pull_request` trigger.
+2. **PR &lt;Service&gt;** — `pull_request` into `main` only. Tests only. Permissions: `contents: read`. Concurrency group `pr-<service>-${{ github.ref }}` with `cancel-in-progress: true`.
+3. **Deploy PROD-CHINA** — `workflow_dispatch` only.
+4. **Deploy PROD-NORDICS** — `workflow_dispatch` only.
 
-Publish workflow permissions: `contents: read`, `id-token: write`, `packages: write`. Runner: `ubuntu-latest`. China AKS self-hosted runners cannot clone `github.com`.
+Deploy workflow permissions: `contents: read`, `id-token: write`, `packages: write`. Runner: `ubuntu-latest`. China AKS self-hosted runners cannot clone `github.com`.
 
 ```yaml
 concurrency:
@@ -38,10 +40,11 @@ Jobs:
 
 | Job | When | Environment |
 |---|---|---|
-| Test | Always | none |
+| Test (Deploy) | Every push and manual run of Deploy &lt;Service&gt; | none |
+| Test (PR) | Every pull request into `main`, on PR &lt;Service&gt; | none |
 | Publish | Push or manual run on `main`, `test/*`, or `release/*` | none. This job does not call Azure |
 | Import China ACR | `needs.publish.outputs.tag` is non-empty (`test/*` and `release/*`) | `prod-china` |
-| Deploy UAT | Push or manual run on `test/*` only. `needs: import-china` | `uat` |
+| Deploy UAT | Push or manual run on `test/*` only. `needs: [publish, import-china]` | `uat` |
 | Prod check image | Manual prod workflow | `prod-china` for **both** China and Nordics checks |
 | Prod deploy | After the image exists | `prod-china` or `prod-nordics` |
 
@@ -86,7 +89,7 @@ Local and IDE compiles still generate SemanticDB. Keep `semanticdbEnabled := tru
 
 `test/sprint-102` must take the `test/` image rule. Do not match the branch name `test` or `master`, and do not publish a `-dev.<run>` tag. The Helm `--set image.version=<service>:${tag}` must equal the sbt `Published image` tag.
 
-China UAT, China prod, and Nordics prod, on every service: `helm upgrade --install --wait --timeout 15m --cleanup-on-fail --history-max 10`. China UAT deploys the imported China ACR tag. China charts keep `progressDeadlineSeconds: 900`. Do not use `--atomic`. Do not drop `--wait` or raise the UAT timeout to 30m.
+China UAT, China prod, and Nordics prod, on every service: `helm upgrade --install --wait --timeout 15m --cleanup-on-fail --history-max 10`. China UAT deploys the imported China ACR tag. China charts set `progressDeadlineSeconds: 900`. Nordics values leave it unset, so the deployment template default `600` applies. Do not use `--atomic`. Do not drop `--wait` or raise the UAT timeout to 30m.
 
 Nordics prod Helm runs only after `docker manifest inspect` finds `steycr.azurecr.io/steycr/<service>:<version>-prod`. China prod Helm runs only after the same inspect finds `steycr.azurecr.cn/steycr/<service>:<version>-prod`. That China tag is the one `import-china` copied. The prod workflow checks and deploys it. It does not import. Resolve a `release/*` commit with `gh api` when the workflow is started from `main` via the `release_branch` input. Do not use `az acr repository show`.
 

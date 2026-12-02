@@ -19,7 +19,7 @@ Use this as the canonical reference for Tracks B through F.
 
 GitHub Actions and the legacy Azure Pipelines both start sbt from a clean checkout. Without a project-root `.jvmopts`, the sbt JVM defaults to ~1G and OOMs on large codegen modules (e.g. gRPC `*/api` with ~900+ sources). GitHub workflow steps also pass `-J-Xmx4G -J-Xss4m`.
 
-**Contract (commit and keep tracked):**
+**Template (floor, commit and keep tracked):**
 
 ```text
 -Xmx4G
@@ -28,9 +28,11 @@ GitHub Actions and the legacy Azure Pipelines both start sbt from a clean checko
 
 Copy-ready template: `assets/jvmopts`.
 
+`stey-crs` commits `-Xmx6G` / `-Xss4m`. Keep that higher heap. The `4G` block above is the floor and the workflow `-J` flag, not a cap.
+
 | Do | Do not |
 |---|---|
-| Commit project-root `.jvmopts` with `-Xmx4G` / `-Xss4m` | Gitignore or `git rm --cached` the shared file for local IDE hygiene |
+| Commit project-root `.jvmopts` with at least `-Xmx4G` / `-Xss4m` | Gitignore or `git rm --cached` the shared file for local IDE hygiene |
 | Prefer `.jvmopts` over `.sbtopts` for heap | Put `-J-Xmx…` in `.sbtopts` (applied after `.jvmopts` and can silently override) |
 | Keep flags minimal — heap + stack only | Commit local-only collectors (`UseZGC`) or `UnlockExperimentalVMOptions` |
 | Raise heap via pipeline `SBT_OPTS` only if a service cannot share 4G | Rely on agent image defaults or assume a prior workspace still has `.jvmopts` |

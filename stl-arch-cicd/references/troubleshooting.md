@@ -4,7 +4,7 @@ Use this for symptom-first routing.
 
 | Symptom | Check first |
 |---|---|
-| UAT `ImagePullBackOff` for `…-uat.<run>` `not found` | `github-actions.md` — UAT pulls `steycr.azurecr.cn`. The tag is missing there when `import-china` did not finish, or `dockerVersionPostfix` matched only `test` and published `-dev.<run>` |
+| UAT `ImagePullBackOff` for `…-uat.<run>` `not found` | `github-actions.md` — UAT pulls `steycr.azurecr.cn`. Deploy UAT is `needs: [publish, import-china]`. The tag is missing when that import did not publish it, or `dockerVersionPostfix` matched only `test` and published `-dev.<run>` |
 | Prod Helm did not run | `github-actions.md` — Nordics `docker manifest inspect` did not find `steycr.azurecr.io/steycr/<service>:<version>-prod`. China inspects `steycr.azurecr.cn/steycr/<service>:<version>-prod`. That China tag comes from `import-china` on the publish workflow. The prod workflow does not import |
 | `azure/login` `AADSTS700213` or no matching federated identity | Job uses `environment: prod`, or a new per-repo credential was added. Use `uat` / `prod-china` / `prod-nordics` only |
 | Publish `docker push` targeted `steycr.azurecr.cn` | `dockerRepository` or the publish login still targets China ACR. `docker:publish` pushes `steycr.azurecr.io`. China ACR receives the tag only through `import-china`. UAT and China prod then pull that imported tag |

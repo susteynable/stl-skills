@@ -17,7 +17,7 @@ Keep Stey service build and deploy changes on the GitHub Actions path: branch ro
 
 ## Workflow
 
-1. Read `references/github-actions.md` before editing CI. Copy [stey-wo](https://github.com/susteynable/stey-wo/tree/main/.github/workflows) (`deploy-stey-wo.yml`, `deploy-prod-china.yml`, `deploy-prod-nordics.yml`) rather than designing a new workflow.
+1. Read `references/github-actions.md` before editing CI. Copy [stey-crs](https://github.com/susteynable/stey-crs/tree/main/.github/workflows) (`deploy-stey-crs.yml`, `pr-stey-crs.yml`, `deploy-prod-china.yml`, `deploy-prod-nordics.yml`) rather than designing a new workflow.
 2. Read Track A, then the minimum toolchain tracks from `references/tracks/track-index.md`.
 3. Use `references/core-toolchain.md` for sbt, aether, version tags, Nexus, and dependency bumps.
 4. Finish with Track M, using the GitHub rows in `references/troubleshooting.md`.
@@ -27,7 +27,8 @@ Azure Pipelines (Tracks G–L and N, `references/core-pipelines.md`, `assets/*pi
 ## Guardrails
 
 - `main` publishes a snapshot jar only. Do not build an image or deploy from `main`. `feature/current` is not a workflow trigger.
-- `test/*` publishes a snapshot jar and `<version>-uat.<run>`, imports that tag into China ACR, then deploys China UAT from `steycr.azurecr.cn`. Match the `test/` prefix, not the branch name `test`. The UAT job needs `import-china`. On every service, that Helm upgrade is `--install --wait --timeout 15m`.
+- `test/*` publishes a snapshot jar and `<version>-uat.<run>`, imports that tag into China ACR, then deploys China UAT from `steycr.azurecr.cn`. Match the `test/` prefix, not the branch name `test`. Deploy UAT is `needs: [publish, import-china]`. On every service, that Helm upgrade is `--install --wait --timeout 15m`.
+- A pull request into `main` runs `pr-<service>.yml` and only runs tests. Deploy does not use `pull_request`. A pull request into `release/*` runs no workflow.
 - `release/*` publishes a release jar and `<version>-prod`, imports that tag into China ACR, then stops. Do not deploy from that push. China prod and Nordics prod are separate manual workflows and deploy `<version>-prod`.
 - Set `Docker / publish / skip := !publishesDockerImage` so `main` does not push an image. Do not tag `main` as `-dev.<run>`.
 - Runner is `ubuntu-latest`. Do not use the China AKS self-hosted pool for GitHub Actions.
@@ -35,9 +36,9 @@ Azure Pipelines (Tracks G–L and N, `references/core-pipelines.md`, `assets/*pi
 - Do not add a federated credential per repo. Publish and Nordics prod log in to `steycr.azurecr.io` with `GLOBAL_ACR_LOGIN_SERVER`, `GLOBAL_ACR_USERNAME`, and `GLOBAL_ACR_PASSWORD`. After that publish, `import-china` copies the tag into `steycr.azurecr.cn` with `az acr import --name steycr`. Do not pass `--resource-group`. The importer role is what lets that name resolve. China UAT and China prod log in to `steycr.azurecr.cn` with `CHINA_ACR_LOGIN_SERVER`, `CHINA_ACR_USERNAME`, and `CHINA_ACR_PASSWORD`. The org variable is `CHINA_ACR_USERNAME`, not `CHINA_ACR_LOGIN_USERNAME`. Put the global `ACR`, `ACR_USERNAME`, and `ACR_PASSWORD` on the Deploy Stey * workflow `env` for publish. The UAT job overrides those three with the China ACR values for the pull secret and Helm `image.repo`. Put `AZURE_ENVIRONMENT` on the UAT job only. The JRE base image is public `eclipse-temurin:11.0.16_8-jre-focal`.
 - API jars publish to Nexus first, then `https://maven.pkg.github.com/susteynable/<service-repo>`. Resolve other artifacts from `https://maven.pkg.github.com/susteynable/_` with `GH_MAVEN_USERNAME` and `GH_MAVEN_TOKEN`. Do not publish to shared `susteynable/stl`. A GitHub Packages 409 still continues to `docker:publish`. A Nexus failure does not.
 - Keep `publish / skip := true` on Play modules that already skip jar publish.
-- Helm: China UAT, on every service, `--install --wait --timeout 15m` and deploys the China ACR image. China prod and Nordics prod use the same Helm flags. China charts keep `progressDeadlineSeconds: 900`. No `--atomic`. `cancel-in-progress: true`.
+- Helm: China UAT, on every service, `--install --wait --timeout 15m` and deploys the China ACR image. China prod and Nordics prod use the same Helm flags. China charts set `progressDeadlineSeconds: 900`. Nordics values leave it unset, so the chart template default `600` applies. No `--atomic`. `cancel-in-progress: true`.
 - Do not invent Nexus URLs, credentials, or latest versions. Do not bump Akka or Slick through the Stey dependency workflow.
-- Keep project-root `.jvmopts` tracked with `-Xmx4G` / `-Xss4m`. Workflow sbt steps also pass `-J-Xmx4G -J-Xss4m`.
+- Keep project-root `.jvmopts` tracked with at least `-Xmx4G` / `-Xss4m`. See `references/core-toolchain.md`. Workflow sbt steps also pass `-J-Xmx4G -J-Xss4m`.
 - CI does not run scalafix. Set `semanticdbEnabled := !sys.env.contains("GITHUB_ACTIONS")` so Actions skips SemanticDB. Keep it always on only when that repo's workflow runs scalafix (`stey-sbt-scalafix-rule`).
 - When the publish resolver and the resolve resolver are both named `"GitHub Packages"`, rename only the publish resolver's display name to `"GitHub Packages Publish"`. Do not change either URL.
 
