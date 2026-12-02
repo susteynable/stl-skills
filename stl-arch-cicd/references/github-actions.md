@@ -1,6 +1,6 @@
 # GitHub Actions CI/CD
 
-Live path for Susteynable Scala services. Copy an existing conversion instead of inventing a pipeline. Reference workflows: [stey-cms](https://github.com/susteynable/stey-cms/tree/main/.github/workflows) (`deploy-stey-cms.yml`, `deploy-prod-china.yml`, `deploy-prod-nordics.yml`). Same shape on `stey-connect-*`, `stey-api-*`, and the other `susteynable/stey-*` service repos.
+Live path for Susteynable Scala services. Copy an existing conversion instead of inventing a pipeline. Reference workflows: [stey-wo](https://github.com/susteynable/stey-wo/tree/main/.github/workflows) (`deploy-stey-wo.yml`, `deploy-prod-china.yml`, `deploy-prod-nordics.yml`). Same shape on `stey-connect-*`, `stey-api-*`, and the other `susteynable/stey-*` service repos.
 
 `references/core-pipelines.md` and Tracks G–L and N are the archived Azure Pipelines path. Do not apply them to a GitHub repo. Do not re-enable a `zARCHIVED-*` Azure repo or its pipeline to change CI.
 
@@ -10,8 +10,8 @@ Live path for Susteynable Scala services. Copy an existing conversion instead of
 |---|---|
 | `main` | Default branch and PR base. A push publishes a snapshot jar only. No image, no deploy. A pull request into `main` runs tests only. |
 | `feature/current` | Integration line (was Azure `develop`). Not a workflow trigger by itself. Open a PR into `main` to test. |
-| `test/*` (current line `test/sprint-102`) | Push or manual run: snapshot jar, image `<version>-uat.<run>`, then deploy China UAT. |
-| `release/*` | Push or manual run: release jar and image `<version>-prod`, then stop. No deploy. |
+| `test/*` (current line `test/sprint-102`) | Push or manual run: snapshot jar, image `<version>-uat.<run>` on the global registry, `az acr import` of that tag into China ACR, then China UAT from `steycr.azurecr.cn`. UAT needs the import job. Helm is `--install --wait --timeout 15m` on every service. |
+| `release/*` | Push or manual run: release jar, image `<version>-prod` on the global registry, then `az acr import` into China ACR. No deploy. |
 | Pull request into `main` or `release/*` | Tests only. No publish, no deploy. |
 
 Do not trigger publish or deploy from `develop`, `test`, or `master`. Those names are the Azure mapping sources, not GitHub triggers.
@@ -29,10 +29,10 @@ Publish workflow permissions: `contents: read`, `id-token: write`, `packages: wr
 ```yaml
 concurrency:
   group: deploy-<service>-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 ```
 
-Prod workflows use their own group, also with `cancel-in-progress: false`.
+Prod workflows use their own group, also with `cancel-in-progress: true`.
 
 Jobs:
 
@@ -40,7 +40,8 @@ Jobs:
 |---|---|---|
 | Test | Always | none |
 | Publish | Push or manual run on `main`, `test/*`, or `release/*` | none. This job does not call Azure |
-| Deploy UAT | Push or manual run on `test/*` only | `uat` |
+| Import China ACR | `needs.publish.outputs.tag` is non-empty (`test/*` and `release/*`) | `prod-china` |
+| Deploy UAT | Push or manual run on `test/*` only. `needs: import-china` | `uat` |
 | Prod check image | Manual prod workflow | `prod-china` for **both** China and Nordics checks |
 | Prod deploy | After the image exists | `prod-china` or `prod-nordics` |
 
@@ -51,11 +52,11 @@ Never bind a job to an environment named `prod`.
 - Do not add a federated credential per repo. Org apps `github-actions-susteynable` already match `environment:uat`, `environment:prod-china`, and `environment:prod-nordics`.
 - China `azure/login`: `environment: azurechinacloud`, vars `UAT_*` or `PROD_CHINA_*`.
 - Nordics `azure/login`: `environment: azurecloud`, vars `PROD_NORDICS_*`.
-- Publish, China UAT, and Nordics prod: `docker login` to org var `GLOBAL_ACR_LOGIN_SERVER` (`steycr.azurecr.io`) with `GLOBAL_ACR_USERNAME` and org secret `GLOBAL_ACR_PASSWORD`. Do not `az acr login --name steycr` (that is China ACR `steycr.azurecr.cn`).
-- China prod uses only China ACR. Org vars `CHINA_ACR_LOGIN_SERVER` (`steycr.azurecr.cn`) and `CHINA_ACR_LOGIN_USERNAME`, org secret `CHINA_ACR_PASSWORD`. The prod tag must already be in that registry. The workflow checks it and deploys it. It does not pull the global image or copy it across.
-- Workflow `env` holds what every job in that file shares: `ACR`, `ACR_USERNAME`, `ACR_PASSWORD`, and `AZURE_ENVIRONMENT`. Deploy PROD-CHINA sets `AZURE_ENVIRONMENT` from `PROD_CHINA_AZURE_ENVIRONMENT`. Deploy PROD-NORDICS sets it from `PROD_NORDICS_AZURE_ENVIRONMENT`. Deploy Stey * sets the global ACR trio on the workflow `env`, and sets `AZURE_ENVIRONMENT` from `UAT_AZURE_ENVIRONMENT` on the UAT job only. Do not repeat these on steps.
-- `dockerRepository := Some("steycr.azurecr.io")`, `dockerUsername := Some("steycr")`, `dockerBaseImage := "eclipse-temurin:11.0.16_8-jre-focal"`. Publish does not push to China ACR.
-- Helm `--set image.repo=${ACR}/${ACR_USERNAME}/` uses the workflow `env`, so China prod is `steycr.azurecr.cn/steycr/` and UAT and Nordics are `steycr.azurecr.io/steycr/`. Values files are overridden by that `--set`. Deployment `imagePullSecrets` stays `azurecr-global`. Apply that pull secret, with the registry this deploy uses, before `helm upgrade`.
+- Publish and Nordics prod: `docker login` to org var `GLOBAL_ACR_LOGIN_SERVER` (`steycr.azurecr.io`) with `GLOBAL_ACR_USERNAME` and org secret `GLOBAL_ACR_PASSWORD`. Do not `az acr login --name steycr` (that is China ACR `steycr.azurecr.cn`). China UAT does not pull that global image.
+- China ACR org vars are `CHINA_ACR_LOGIN_SERVER` (`steycr.azurecr.cn`) and `CHINA_ACR_USERNAME`. Org secret `CHINA_ACR_PASSWORD` is the China prod `docker login`. There is no org var named `CHINA_ACR_LOGIN_USERNAME`.
+- Workflow `env` on Deploy Stey * holds the global ACR trio: `ACR`, `ACR_USERNAME`, `ACR_PASSWORD`, for publish and `import-china`. The UAT job overrides those three with `CHINA_ACR_LOGIN_SERVER`, `CHINA_ACR_USERNAME`, and `CHINA_ACR_PASSWORD`, and sets `AZURE_ENVIRONMENT` from `UAT_AZURE_ENVIRONMENT`. Deploy PROD-CHINA sets `ACR` from `CHINA_ACR_LOGIN_SERVER`, `ACR_USERNAME` from `CHINA_ACR_USERNAME`, `ACR_PASSWORD` from `CHINA_ACR_PASSWORD`, and `AZURE_ENVIRONMENT` from `PROD_CHINA_AZURE_ENVIRONMENT`. Deploy PROD-NORDICS keeps the global ACR trio and sets `AZURE_ENVIRONMENT` from `PROD_NORDICS_AZURE_ENVIRONMENT`. Do not repeat these on steps.
+- `dockerRepository := Some("steycr.azurecr.io")`, `dockerUsername := Some("steycr")`, `dockerBaseImage := "eclipse-temurin:11.0.16_8-jre-focal"`. `docker:publish` pushes only to the global registry. China receives the same tag through `az acr import`, not a second docker push.
+- Helm `--set image.repo=${ACR}/${ACR_USERNAME}/` uses the job's `ACR` and `ACR_USERNAME`. China UAT and China prod are `steycr.azurecr.cn/steycr/`. Nordics prod is `steycr.azurecr.io/steycr/`. Values files are overridden by that `--set`. Deployment `imagePullSecrets` stays `azurecr-global`. Apply that pull secret, with the registry this deploy uses, before `helm upgrade`.
 - API jars go to Nexus, then to this repo at `https://maven.pkg.github.com/susteynable/<service-repo>`, via `publishToAllSettings` (`project/PublishToAll.scala`, `aether-deploy` 0.30.0). SNAPSHOT → `maven-snapshots`. RELEASE → `maven-releases`. Do not publish to shared `maven.pkg.github.com/susteynable/stl`.
 - Resolve other Stey artifacts with one resolver, `https://maven.pkg.github.com/susteynable/_`. Do not add a resolver per dependency repo. Keep Nexus ahead of that resolver.
 - Those two resolvers must not share a display name. Name the publish resolver `"GitHub Packages Publish"` and leave the `susteynable/_` resolver as `"GitHub Packages"`. Do not change either URL. A repo with only one GitHub Packages resolver keeps that single name. `publishToAll` logs `Publishing to GitHub Packages Publish`.
@@ -85,12 +86,30 @@ Local and IDE compiles still generate SemanticDB. Keep `semanticdbEnabled := tru
 
 `test/sprint-102` must take the `test/` image rule. Do not match the branch name `test` or `master`, and do not publish a `-dev.<run>` tag. The Helm `--set image.version=<service>:${tag}` must equal the sbt `Published image` tag.
 
-China UAT and China prod: `helm upgrade --install --wait --timeout 15m --cleanup-on-fail --history-max 10`, and chart `progressDeadlineSeconds: 900`. Nordics prod: `--timeout 5m`. Do not use `--atomic`.
+China UAT, China prod, and Nordics prod, on every service: `helm upgrade --install --wait --timeout 15m --cleanup-on-fail --history-max 10`. China UAT deploys the imported China ACR tag. China charts keep `progressDeadlineSeconds: 900`. Do not use `--atomic`. Do not drop `--wait` or raise the UAT timeout to 30m.
 
-Nordics prod Helm runs only after `docker manifest inspect` finds `steycr.azurecr.io/steycr/<service>:<version>-prod`. China prod Helm runs only after the same inspect finds `steycr.azurecr.cn/steycr/<service>:<version>-prod`. Resolve a `release/*` commit with `gh api` when the workflow is started from `main` via the `release_branch` input. Do not use `az acr repository show`.
+Nordics prod Helm runs only after `docker manifest inspect` finds `steycr.azurecr.io/steycr/<service>:<version>-prod`. China prod Helm runs only after the same inspect finds `steycr.azurecr.cn/steycr/<service>:<version>-prod`. That China tag is the one `import-china` copied. The prod workflow checks and deploys it. It does not import. Resolve a `release/*` commit with `gh api` when the workflow is started from `main` via the `release_branch` input. Do not use `az acr repository show`.
+
+## China ACR import
+
+`import-china` runs after publish when the image tag is non-empty. It uses environment `prod-china` and `azure/login@v2` with `PROD_CHINA_AZURE_CLIENT_ID`, `PROD_CHINA_AZURE_TENANT_ID`, `PROD_CHINA_AZURE_SUBSCRIPTION_ID`, and `environment: azurechinacloud`.
+
+```bash
+az acr import \
+  --name "$REGISTRY" \
+  --source "${ACR}/${ACR_USERNAME}/<service>:${TAG}" \
+  --image "${CHINA_ACR_USERNAME}/<service>:${TAG}" \
+  --username "$ACR_USERNAME" \
+  --password "$ACR_PASSWORD" \
+  --force
+```
+
+`REGISTRY` is the hostname label of `CHINA_ACR_LOGIN_SERVER` (`steycr` from `steycr.azurecr.cn`). `--source` is the global image. `--username` and `--password` are the global ACR credentials, so the China registry can pull that source. `--image` is `steycr/<service>:<tag>` inside `steycr.azurecr.cn`. Do not pass `--resource-group`. With the importer role below, `--name steycr` resolves the registry.
+
+On China registry `steycr`, app `github-actions-susteynable` needs **AcrPush** and **Container Registry Data Importer and Data Reader**. The importer role includes `Microsoft.ContainerRegistry/registries/importImage/action`, `Microsoft.ContainerRegistry/registries/read`, and `Microsoft.ContainerRegistry/registries/pull/read`. `registries/read` is what makes the name-only lookup succeed. AcrPush is only `pull/read` and `push/write` on the registry resource. With only AcrPush, `az acr import --name steycr` reports the registry as not found and cannot call `importImage`.
 
 ## What not to change
 
 - Leave `azure-pipelines/` in the tree. Migrated Azure repos are already `zARCHIVED-<Name>` with `isDisabled: true` and pipeline `queueStatus: disabled`.
 - Do not add a per-repo federated credential.
-- Do not push application images to `steycr.azurecr.cn` from publish, UAT, or Nordics prod. China prod only reads that registry.
+- Do not `docker push` application images to `steycr.azurecr.cn`. `docker:publish` targets `steycr.azurecr.io`. `import-china` is the copy into China ACR. China UAT and China prod read `steycr.azurecr.cn`. Nordics prod reads `steycr.azurecr.io`.

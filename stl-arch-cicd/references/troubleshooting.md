@@ -4,17 +4,18 @@ Use this for symptom-first routing.
 
 | Symptom | Check first |
 |---|---|
-| UAT `ImagePullBackOff` for `…-uat.<run>` `not found` | `github-actions.md` — `dockerVersionPostfix` matched only `test`, so `test/sprint-102` published `-dev.<run>` |
-| Prod Helm did not run | `github-actions.md` — Nordics `docker manifest inspect` did not find `steycr.azurecr.io/steycr/<service>:<version>-prod`. China inspects `steycr.azurecr.cn/steycr/<service>:<version>-prod` and does not copy from the global registry |
+| UAT `ImagePullBackOff` for `…-uat.<run>` `not found` | `github-actions.md` — UAT pulls `steycr.azurecr.cn`. The tag is missing there when `import-china` did not finish, or `dockerVersionPostfix` matched only `test` and published `-dev.<run>` |
+| Prod Helm did not run | `github-actions.md` — Nordics `docker manifest inspect` did not find `steycr.azurecr.io/steycr/<service>:<version>-prod`. China inspects `steycr.azurecr.cn/steycr/<service>:<version>-prod`. That China tag comes from `import-china` on the publish workflow. The prod workflow does not import |
 | `azure/login` `AADSTS700213` or no matching federated identity | Job uses `environment: prod`, or a new per-repo credential was added. Use `uat` / `prod-china` / `prod-nordics` only |
-| Publish or UAT image landed in `steycr.azurecr.cn` | `dockerRepository` or the publish/UAT login still targets China ACR. Push and pull `steycr.azurecr.io`. China prod is the deploy that reads `steycr.azurecr.cn` |
+| Publish `docker push` targeted `steycr.azurecr.cn` | `dockerRepository` or the publish login still targets China ACR. `docker:publish` pushes `steycr.azurecr.io`. China ACR receives the tag only through `import-china`. UAT and China prod then pull that imported tag |
 | Build still pulls `steycr.azurecr.cn/.../eclipse-temurin` | `dockerBaseImage` must be public `eclipse-temurin:11.0.16_8-jre-focal` |
 | Same release re-run never publishes the image | GitHub Packages 409 aborted the job. Continue to `docker:publish` only when the log contains `status code: 409` |
 | Publish log has GitHub Packages and no new Nexus jar | API project sets `publishTo` only. Use `publishToAllSettings` and publish to this repo, not `susteynable/stl` |
 | GitHub Packages 401, or another service's jar does not resolve | `github-actions.md` — `GH_MAVEN_USERNAME` / `GH_MAVEN_TOKEN`, and resolver `https://maven.pkg.github.com/susteynable/_` |
 | Nexus 401/403 and no image | Publish job is missing `NEXUS_USERNAME` / `NEXUS_PASSWORD`. Nexus failure must stop before `docker:publish` |
 | Runner cannot clone the repo | Workflow is on a China AKS self-hosted runner. Use `ubuntu-latest` |
-| Deploy cancelled mid-rollout | `cancel-in-progress` is true. Keep it false |
+| `az acr import` says registry `steycr` was not found | `github-actions.md` — `github-actions-susteynable` is missing **Container Registry Data Importer and Data Reader** on registry `steycr`. AcrPush does not include `registries/read` or `importImage/action`. Do not add `--resource-group` to work around that |
+| Deploy cancelled mid-rollout | Current workflows set `cancel-in-progress: true` so a newer push replaces a stale run. Re-run the prod workflow if Helm `--wait` was cancelled |
 | sbt fails before pipeline logic matters | Tracks B and C |
 | Compile OOM / GC thrash with `Heap: … max 1.00GB` on AKSHosted | Track B — missing tracked `.jvmopts` (`-Xmx4G`); do not gitignore it; not a stale checkout of a deleted local file |
 | Compile OOM despite `.jvmopts` `-Xmx4G` | Track B — project `.sbtopts` `-J-Xmx…` overriding heap, or agent memory too small for 4G |
