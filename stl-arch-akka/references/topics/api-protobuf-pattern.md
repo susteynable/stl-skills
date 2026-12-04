@@ -64,6 +64,17 @@ message XxxSearchResponse {
 }
 ```
 
+## Write RPCs: caller-supplied entity id
+
+A create/issue/post request for a top-level entity carries the entity's UUID as a caller-supplied field, with a contract comment so callers reuse it on retry:
+
+```protobuf
+// client-generated UUID; resend the same value to retry idempotently
+string invoiceId = 2;
+```
+
+The handler rejects a duplicate id (plus a natural business key). Do not generate the id server-side for these. Child value objects (invoice lines, etc.) are generated internally. Full rule: `client-assigned-identity.md`.
+
 ## Where nested messages live
 
 | Location | Pattern | Generated Scala (ScalaPB) |

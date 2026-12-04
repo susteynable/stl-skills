@@ -17,6 +17,7 @@ Checklist:
 - [ ] Setup commands emit events only; no Slick/projection writes in handlers.
 - [ ] Handler logic does not import table, entity, or shared cross-tier model types as write-path inputs (handlers may read `State` for validation).
 - [ ] Validation and branching use first-class domain state, not tag membership or log artifacts (see `../topics/display-only-tags-and-logs.md`); tag/log events may be emitted only as display/audit side effects.
+- [ ] Create/issue/post handlers for top-level entities reject a duplicate caller-supplied id **plus** a natural business key before emitting events (not `UUID.randomUUID()` in-handler). See `../topics/client-assigned-identity.md`.
 
 ## Import Rearrangement Subroutine
 

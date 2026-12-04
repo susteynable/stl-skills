@@ -32,6 +32,7 @@ Use for Stey Akka CQRS reviews, refactors, setup/rebuild, Jackson sealed-ADT fix
 | Internal tier isolation | `references/topics/internal-boundary-types.md` |
 | Jackson / sealed ADTs / `impl.enums` | `references/topics/aggregate-json-serialization.md`, `references/examples/json-serialization-template.md`, `references/topics/impl-enums-string-enum.md`, `references/examples/impl-enums-string-enum-template.md` |
 | gRPC / protobuf API contracts | `references/topics/api-protobuf-pattern.md`, `references/tracks/track-a-api-contracts.md` |
+| Client-assigned entity ids / creation idempotency | `references/topics/client-assigned-identity.md` |
 | gRPC delegate extraction | `references/topics/grpc-surface-delegate-extraction.md` |
 | Coding style (handlers, naming, Slick) | skill `stl-convention` |
 | Canonical aggregate shape | `references/examples/aggregate-architecture-templates.md` |
@@ -46,6 +47,7 @@ Use for Stey Akka CQRS reviews, refactors, setup/rebuild, Jackson sealed-ADT fix
 - Parent `Command` / `Event` traits stay **unsealed** (one case class per file). Nested companion ADTs may be sealed.
 - Thin `*ServiceImpl` + capability-typed delegates for extraction; style details in **`stl-convention`**.
 - **Collection reads:** gRPC APIs use `XxxSearch` only — never `XxxList`. Full Search contract (`Filter` with optional fields, `Pager`, `Sorter`, `Pagination`). See `api-protobuf-pattern.md`.
+- **Entity creation:** top-level entities created over an RPC take a caller-supplied UUID (not `UUID.randomUUID()` in the handler); the handler rejects a duplicate id **plus** a natural business key before emitting events. Child value objects and server-initiated commands generate internally. See `client-assigned-identity.md`.
 - Singular package segments (`implicits` plural). See `folder-layout.md`.
 - **Jackson:** aggregate journal ADTs — `@JsonTypeInfo(NAME)` + `@JsonSubTypes(value = classOf[...])` only (no `include` / `property` / subtype `name=`). Table JSON columns — `property = "_type"` + explicit `name=`. Two ObjectMappers: Akka Jackson for Command/Event/State/Run; `JsonSerialization` for application JSON (table columns, payloads) — shared `*JacksonModule`s, separate instances (Akka loads modules from each `stey-common-*-jackson` `reference.conf`; app mapper registers them explicitly). `object *Internal` serializer-free; no aggregate `columnMapper` (use `*Table` / `impl.enums`). See `aggregate-json-serialization.md` + `json-serialization-template.md`.
 - No `aggregate/README.md`; architecture docs in repo-root `AGENTS.md` + this skill.

@@ -5,6 +5,7 @@ Read:
 - `../topics/onion-model.md`
 - `../topics/onion-boundary-rules.md`
 - `../topics/aggregate-json-serialization.md`
+- `../topics/client-assigned-identity.md` (caller-supplied id fields on create commands)
 
 Checklist:
 
