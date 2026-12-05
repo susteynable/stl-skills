@@ -57,6 +57,8 @@ private def handleBlockStay(reservationGroupId: UUID, at: Instant, by: UUID)(imp
 
 Name helpers and locals for intent and domain type: `var-and-method-naming.md`.
 
+A helper used by more than one handler does not go into a shared `*Support` / `*Helper` object; move it to the type that owns the data (model method, companion constructor, `Has<Domain>State` trait). See `behavior-placement.md`.
+
 ## Prefer `Either.cond` over `if` / `else` for validation steps
 
 ```scala
