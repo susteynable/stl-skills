@@ -3,8 +3,8 @@ name: stl-arch-cicd
 description: >
   Use when changing Stey Scala CI/CD on GitHub Actions: test/publish/UAT
   workflows, the China ACR import after an image publish, manual China and
-  Nordics prod deploys, sbt version and image tags, Nexus plus per-repo
-  GitHub Packages publish, global ACR, China ACR for China prod, Helm on AKS.
+  Nordics prod deploys, sbt version and image tags, per-repo GitHub Packages
+  publish (Nexus is resolve-only), global ACR, China ACR for China prod, Helm on AKS.
   Azure Pipelines, AKSHosted, and PR-Agent are legacy and apply only to a
   repo that is still on Azure DevOps.
 ---
@@ -13,7 +13,7 @@ description: >
 
 ## Purpose
 
-Keep Stey service build and deploy changes on the GitHub Actions path: branch roles, sbt publish and image tags, Nexus plus each service repo's GitHub Packages, global ACR for the image publish and Nordics, `az acr import` into China ACR, China ACR for China UAT and China prod, and Helm deploys to China and Nordics AKS.
+Keep Stey service build and deploy changes on the GitHub Actions path: branch roles, sbt publish and image tags, each service repo's GitHub Packages (Nexus only resolves dependencies), global ACR for the image publish and Nordics, `az acr import` into China ACR, China ACR for China UAT and China prod, and Helm deploys to China and Nordics AKS.
 
 ## Workflow
 
@@ -34,7 +34,7 @@ Azure Pipelines (Tracks G–L and N, `references/core-pipelines.md`, `assets/*pi
 - Runner is `ubuntu-latest`. Do not use the China AKS self-hosted pool for GitHub Actions.
 - Environments are only `uat`, `prod-china`, and `prod-nordics`. The Nordics image check still uses `prod-china`.
 - Do not add a federated credential per repo. Publish and Nordics prod log in to `steycr.azurecr.io` with `GLOBAL_ACR_LOGIN_SERVER`, `GLOBAL_ACR_USERNAME`, and `GLOBAL_ACR_PASSWORD`. After that publish, `import-china` copies the tag into `steycr.azurecr.cn` with `az acr import --name steycr`. Do not pass `--resource-group`. The importer role is what lets that name resolve. China UAT and China prod log in to `steycr.azurecr.cn` with `CHINA_ACR_LOGIN_SERVER`, `CHINA_ACR_USERNAME`, and `CHINA_ACR_PASSWORD`. The org variable is `CHINA_ACR_USERNAME`, not `CHINA_ACR_LOGIN_USERNAME`. Put the global `ACR`, `ACR_USERNAME`, and `ACR_PASSWORD` on the Deploy Stey * workflow `env` for publish. The UAT job overrides those three with the China ACR values for the pull secret and Helm `image.repo`. Put `AZURE_ENVIRONMENT` on the UAT job only. The JRE base image is public `eclipse-temurin:11.0.16_8-jre-focal`.
-- API jars publish to Nexus first, then `https://maven.pkg.github.com/susteynable/<service-repo>`. Resolve other artifacts from `https://maven.pkg.github.com/susteynable/_` with `GH_MAVEN_USERNAME` and `GH_MAVEN_TOKEN`. Do not publish to shared `susteynable/stl`. A GitHub Packages 409 still continues to `docker:publish`. A Nexus failure does not.
+- API jars publish only to `https://maven.pkg.github.com/susteynable/<service-repo>` through `ThisBuild / publishTo`. Do not publish to Nexus: remove `project/PublishToAll.scala` and `publishToAllSettings` where they remain. Nexus stays a dependency resolver, so keep its resolvers and `NEXUS_USERNAME` / `NEXUS_PASSWORD`. Resolve other artifacts from `https://maven.pkg.github.com/susteynable/_` with `GH_MAVEN_USERNAME` and `GH_MAVEN_TOKEN`. Do not publish to shared `susteynable/stl`. A GitHub Packages 409 still continues to `docker:publish`. Any other publish failure does not.
 - Keep `publish / skip := true` on Play modules that already skip jar publish.
 - Helm: China UAT, on every service, `--install --wait --timeout 15m` and deploys the China ACR image. China prod and Nordics prod use the same Helm flags. China charts set `progressDeadlineSeconds: 900`. Nordics values leave it unset, so the chart template default `600` applies. No `--atomic`. `cancel-in-progress: true`.
 - Do not invent Nexus URLs, credentials, or latest versions. Do not bump Akka or Slick through the Stey dependency workflow.

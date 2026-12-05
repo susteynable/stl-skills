@@ -10,9 +10,9 @@ Use this for symptom-first routing.
 | Publish `docker push` targeted `steycr.azurecr.cn` | `dockerRepository` or the publish login still targets China ACR. `docker:publish` pushes `steycr.azurecr.io`. China ACR receives the tag only through `import-china`. UAT and China prod then pull that imported tag |
 | Build still pulls `steycr.azurecr.cn/.../eclipse-temurin` | `dockerBaseImage` must be public `eclipse-temurin:11.0.16_8-jre-focal` |
 | Same release re-run never publishes the image | GitHub Packages 409 aborted the job. Continue to `docker:publish` only when the log contains `status code: 409` |
-| Publish log has GitHub Packages and no new Nexus jar | API project sets `publishTo` only. Use `publishToAllSettings` and publish to this repo, not `susteynable/stl` |
+| Publish log still shows `Publishing to Stey Nexus …` | Repo still has `project/PublishToAll.scala` / `publishToAllSettings`. Delete both so the API jar publishes only through `publishTo` to this repo, not `susteynable/stl`. No new Nexus jar is expected |
 | GitHub Packages 401, or another service's jar does not resolve | `github-actions.md` — `GH_MAVEN_USERNAME` / `GH_MAVEN_TOKEN`, and resolver `https://maven.pkg.github.com/susteynable/_` |
-| Nexus 401/403 and no image | Publish job is missing `NEXUS_USERNAME` / `NEXUS_PASSWORD`. Nexus failure must stop before `docker:publish` |
+| Nexus 401/403 while resolving dependencies | sbt job is missing `NEXUS_USERNAME` / `NEXUS_PASSWORD`. Nexus is still a resolver even though nothing publishes to it |
 | Runner cannot clone the repo | Workflow is on a China AKS self-hosted runner. Use `ubuntu-latest` |
 | `az acr import` says registry `steycr` was not found | `github-actions.md` — `github-actions-susteynable` is missing **Container Registry Data Importer and Data Reader** on registry `steycr`. AcrPush does not include `registries/read` or `importImage/action`. Do not add `--resource-group` to work around that |
 | Deploy cancelled mid-rollout | Current workflows set `cancel-in-progress: true` so a newer push replaces a stale run. Re-run the prod workflow if Helm `--wait` was cancelled |

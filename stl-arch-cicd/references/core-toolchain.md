@@ -46,6 +46,7 @@ GitHub Actions does not run scalafix. The setting and the two exceptions are in 
 ## aether publish plugin
 
 - Prefer `aether-deploy >= 0.30.0`.
+- The API project publishes with `overridePublishBothSettings` to `ThisBuild / publishTo` (this repo's GitHub Packages) only. Do not deploy to Nexus; delete a leftover `project/PublishToAll.scala` / `publishToAllSettings`.
 - Remove legacy shim logic once the plugin is upgraded.
 - Keep publish behavior explicit and reviewable.
 
